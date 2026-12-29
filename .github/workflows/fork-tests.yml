@@ -1,0 +1,74 @@
+name: Fork tests
+on:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+env:
+  MAVEN_OPTS: -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000
+  FLAGS: --batch-mode --no-transfer-progress --file ./dhis-2/pom.xml
+  BASE: 300b1246eb26fdc04a4357cea1864903c48fcd1a
+jobs:
+  formatting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Check formatting
+        run: |
+          rm dhis-2/dhis-services/dhis-service-analytics/src/test/java/org/hisp/dhis/analytics/event/data/TwoYesNoRowsTest.java
+          mvn spotless:check -q $FLAGS --projects :dhis-service-analytics || {
+            mvn spotless:apply -q $FLAGS --projects :dhis-service-analytics; git diff; exit 1; }
+  analytics-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Analytics unit tests
+        run: mvn test --threads 2C $FLAGS --activate-profiles unit-test --projects :dhis-service-analytics --also-make -Dtest='org.hisp.dhis.analytics.**,!TwoYesNoRowsTest' -Dsurefire.failIfNoSpecifiedTests=false
+  new-tests-without-the-fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: The new tests must fail on the original code
+        run: |
+          git fetch -q --depth 1 origin $BASE
+          git checkout $BASE -- dhis-2/dhis-services/dhis-service-analytics/src/main
+          if mvn test --threads 2C $FLAGS --activate-profiles unit-test --projects :dhis-service-analytics --also-make -Dtest='SchemeIdResponseMapperTest,SchemeIdHandlerTest,GridAdaptorTest,EventAggregateServiceTest' -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee out.txt | grep -E "ERROR.*(Test\.|expected|COMPILATION)|Tests run:.*Fail|BUILD"; test ${PIPESTATUS[0]} -eq 0; then echo "The tests passed without the fix"; exit 1; fi
+          grep -q "Failures: [1-9]" out.txt && ! grep -q "COMPILATION ERROR" out.txt
+  all-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Project unit test command
+        run: rm dhis-2/dhis-services/dhis-service-analytics/src/test/java/org/hisp/dhis/analytics/event/data/TwoYesNoRowsTest.java && mvn clean test --threads 2C --batch-mode --no-transfer-progress -q --file ./dhis-2/pom.xml --activate-profiles unit-test
+        timeout-minutes: 45
+  analytics-integration-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Analytics integration tests
+        run: |
+          find dhis-2 -path '*/src/test/java/*' -path '*analytics*' -name '*Test.java' | sed -E 's#.*/src/test/java/##; s#^#**/#' | sort -u > "$GITHUB_WORKSPACE/inc.txt"; wc -l inc.txt
+          mvn clean test --threads 2C $FLAGS --activate-profiles integration-test -Dsurefire.includesFile=$GITHUB_WORKSPACE/inc.txt
+        timeout-minutes: 45
+  two-yes-no-rows-on-the-original:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Table layout with two yes/no rows, original code
+        run: |
+          git fetch -q --depth 1 origin $BASE
+          git checkout $BASE -- dhis-2/dhis-services/dhis-service-analytics/src/main
+          mvn test --threads 2C $FLAGS --activate-profiles unit-test --projects :dhis-service-analytics --also-make -Dtest='TwoYesNoRowsTest' -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | grep -E "ROWS|ERROR|Tests run|BUILD" | head -30
