@@ -1,0 +1,81 @@
+name: Fork tests
+on:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+env:
+  MAVEN_OPTS: -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000
+  FLAGS: --batch-mode --no-transfer-progress --file ./dhis-2/pom.xml
+  SRC: dhis-2/dhis-services/dhis-service-analytics/src
+jobs:
+  formatting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Check formatting
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          mvn spotless:check -q $FLAGS --projects :dhis-service-analytics || { mvn spotless:apply -q $FLAGS --projects :dhis-service-analytics; git diff | grep -E "^[+-]" | annotate; exit 1; }
+  new-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fixed, original]
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Table layout tests with the ${{ matrix.code }} code
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          P=org/hisp/dhis/analytics/event
+          if [ ${{ matrix.code }} = original ]; then git checkout HEAD~2 -- $SRC/main $SRC/test/java/$P/EventAnalyticsUtilsTest.java; fi
+          git diff --cached --stat; set +e
+          mvn test --threads 2C $FLAGS --activate-profiles unit-test --projects :dhis-service-analytics --also-make -Dtest='EventAggregateService*Test,EventAnalyticsUtilsTest' -Dsurefire.failIfNoSpecifiedTests=false > out.txt 2>&1
+          code=$?; grep -E "ERROR|Tests run:|BUILD" out.txt | cut -c1-300 | head -60
+          grep -E "ERROR" out.txt | cut -c1-300 | head -30 | annotate
+          if [ ${{ matrix.code }} = fixed ]; then exit $code; fi
+          grep -q "COMPILATION ERROR" out.txt && exit 1
+          grep -qE "Failures: [1-9]|Errors: [1-9]" out.txt
+  all-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Project unit test command
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          set +e; mvn clean test --threads 2C $FLAGS --activate-profiles unit-test > out.txt 2>&1; code=$?
+          grep -E "ERROR|Tests run:.*Fail" out.txt | grep -vE "Failures: 0, Errors: 0" | cut -c1-300 | head -40 | annotate; grep -E "^.INFO. Tests run:|^.WARNING. Tests run:" out.txt | grep -v "Time elapsed" | annotate; exit $code
+        timeout-minutes: 45
+  h2-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Project H2 integration test command
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          set +e; mvn clean test --threads 2C $FLAGS --activate-profiles integration-h2-test > out.txt 2>&1; code=$?
+          grep -E "ERROR|Tests run:.*Fail" out.txt | grep -vE "Failures: 0, Errors: 0" | cut -c1-300 | head -40 | annotate; grep -E "^.INFO. Tests run:|^.WARNING. Tests run:" out.txt | grep -v "Time elapsed" | annotate; exit $code
+        timeout-minutes: 60
+  analytics-postgres-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Analytics tests on PostgreSQL
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          grep -rlE "[Aa]nalytics" --include='*Test.java' dhis-2/dhis-test-web-api/src/test/java dhis-2/dhis-test-integration/src/test/java | sed -E 's#.*/src/test/java/##; s#^#**/#' | sort -u > "$GITHUB_WORKSPACE/inc.txt"; wc -l inc.txt; set +e
+          mvn clean test --threads 2C $FLAGS --activate-profiles integration-test -Dsurefire.includesFile=$GITHUB_WORKSPACE/inc.txt > out.txt 2>&1; code=$?
+          grep -E "ERROR|Tests run:.*Fail" out.txt | grep -vE "Failures: 0, Errors: 0" | cut -c1-300 | head -40 | annotate; grep -E "^.INFO. Tests run:|^.WARNING. Tests run:" out.txt | grep -v "Time elapsed" | annotate; exit $code
+        timeout-minutes: 45
