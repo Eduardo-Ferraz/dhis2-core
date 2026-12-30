@@ -39,7 +39,8 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
-import org.apache.commons.lang3.StringUtils;
+import java.util.Set;
+import javax.annotation.CheckForNull;
 import org.hisp.dhis.analytics.EventAnalyticsDimensionalItem;
 import org.hisp.dhis.common.Grid;
 
@@ -103,13 +104,16 @@ public class EventAnalyticsUtils {
   }
 
   /**
-   * Get event data mapping for values.
+   * Get event data mapping for values. The key of a value is the sorted list of the identifiers of
+   * its row, see {@link #getIdentifier(String, String)}.
    *
    * @param grid the grid to collect data from.
+   * @param headers the names of the grid headers to include in the identifiers of their column.
    * @return a map with key and values.
    */
-  public static Map<String, Object> getAggregatedEventDataMapping(Grid grid) {
-    Map<String, Object> map = new HashMap<>();
+  public static Map<List<String>, Object> getAggregatedEventDataMapping(
+      Grid grid, Set<String> headers) {
+    Map<List<String>, Object> map = new HashMap<>();
 
     int metaCols = grid.getWidth() - 1;
     int valueIndex = grid.getWidth() - 1;
@@ -121,19 +125,30 @@ public class EventAnalyticsUtils {
         Object id = row.get(index);
 
         if (id != null) {
-          ids.add((String) row.get(index));
+          String header = grid.getHeaders().get(index).getName();
+          ids.add(getIdentifier(headers.contains(header) ? header : null, (String) id));
         }
       }
 
       Collections.sort(ids);
 
-      String key = StringUtils.join(ids, DIMENSION_SEP);
-      Object value = row.get(valueIndex);
-
-      map.put(key, value);
+      map.put(ids, row.get(valueIndex));
     }
 
     return map;
+  }
+
+  /**
+   * Returns the identifier of an item in a column of a grid. The same item can be in several
+   * columns, e.g. "1" for two data elements of type boolean, so the item alone does not tell which
+   * column it belongs to.
+   *
+   * @param header the name of the grid header of the column, or null if it is not known.
+   * @param item the item, e.g. a UID, an option code or a period.
+   * @return the identifier.
+   */
+  public static String getIdentifier(@CheckForNull String header, String item) {
+    return header == null ? item : header + DIMENSION_SEP + item;
   }
 
   /**
@@ -141,19 +156,18 @@ public class EventAnalyticsUtils {
    *
    * @param identifiers the list of list of identifiers.
    * @param valueMap the value map of the input {@link Grid}, as returned by {@link
-   *     #getAggregatedEventDataMapping(Grid)}. It depends only on the input grid, so callers which
-   *     invoke this method repeatedly for the same grid must build it once and reuse it.
+   *     #getAggregatedEventDataMapping(Grid, Set)}. It depends only on the input grid, so callers
+   *     which invoke this method repeatedly for the same grid must build it once and reuse it.
    * @param outputGrid the output {@link Grid}.
    */
   public static void addValues(
-      List<List<String>> identifiers, Map<String, Object> valueMap, Grid outputGrid) {
+      List<List<String>> identifiers, Map<List<String>, Object> valueMap, Grid outputGrid) {
     boolean hasValues = false;
 
     for (List<String> idList : identifiers) {
       Collections.sort(idList);
 
-      String key = StringUtils.join(idList, DIMENSION_SEP);
-      Object value = valueMap.get(key);
+      Object value = valueMap.get(idList);
       hasValues = hasValues || value != null;
 
       outputGrid.addValue(value);

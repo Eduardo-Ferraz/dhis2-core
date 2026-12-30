@@ -30,6 +30,7 @@
 package org.hisp.dhis.analytics.event.data;
 
 import static org.hisp.dhis.analytics.DataQueryParams.VALUE_ID;
+import static org.hisp.dhis.common.DimensionConstants.DATA_COLLAPSED_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.PERIOD_DIM_ID;
 import static org.hisp.dhis.common.DimensionType.ORGANISATION_UNIT;
@@ -56,12 +57,14 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsMetaDataKey;
 import org.hisp.dhis.analytics.AnalyticsSecurityManager;
 import org.hisp.dhis.analytics.EventAnalyticsDimensionalItem;
@@ -700,6 +703,107 @@ class EventAggregateServiceTest {
     assertEquals(
         Set.of(List.of("Male", "Died", "Yes", 5d), List.of("Female", "Recovered", "No", 7d)),
         Set.copyOf(result.getRows()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"NAME", "UID"})
+  void shouldKeepExportValuesOfYesNoItemsApart(String scheme) {
+    DataElement fever = createDataElement('F', ValueType.BOOLEAN, AggregationType.NONE);
+    DataElement cough = createDataElement('C', ValueType.BOOLEAN, AggregationType.NONE);
+    EventQueryParams params = yesNoParams(scheme, fever, cough);
+    Grid grid = yesNoGrid(fever, cough);
+    grid.addRow().addValue("1").addValue("0").addValue("2022").addValue(5d);
+    grid.addRow().addValue("0").addValue("1").addValue("2022").addValue(7d);
+    schemeHandler().applyScheme(grid, params);
+
+    Grid rows = exportGrid(params, grid, List.of("pe"), List.of(fever.getUid(), cough.getUid()));
+    Grid table = exportGrid(params, grid, List.of("pe", cough.getUid()), List.of(fever.getUid()));
+
+    assertEquals(List.of(List.of("Yes", "No", 5d), List.of("No", "Yes", 7d)), rows.getRows());
+    assertEquals(
+        List.of(Arrays.asList("Yes", null, 5d), Arrays.asList("No", 7d, null)), table.getRows());
+  }
+
+  @Test
+  void shouldNotExportValueForCombinationWithoutEvents() {
+    DataElement fever = createDataElement('F', ValueType.BOOLEAN, AggregationType.NONE);
+    DataElement cough = createDataElement('C', ValueType.BOOLEAN, AggregationType.NONE);
+    EventQueryParams params = yesNoParams("UID", fever, cough);
+    Grid grid = yesNoGrid(fever, cough);
+    grid.addRow().addValue("1").addValue("0").addValue("2022").addValue(5d);
+
+    Grid result = exportGrid(params, grid, List.of("pe"), List.of(fever.getUid(), cough.getUid()));
+
+    assertEquals(List.of(List.of("Yes", "No", 5d)), result.getRows());
+  }
+
+  @Test
+  void shouldMatchExportValuesOfPeriodsInDateFieldColumn() {
+    OrganisationUnit eventOu = createOrganisationUnit('B');
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(
+                new BaseDimensionalObject(
+                    PERIOD_DIM_ID,
+                    PERIOD,
+                    "Period",
+                    List.of(PeriodDimension.of("2021").setDateField("ENROLLMENT_DATE"))))
+            .withOrganisationUnits(List.of(eventOu))
+            .withDisplayProperty(DisplayProperty.NAME)
+            .build();
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader("enrollmentdate"))
+        .addHeader(new GridHeader("ou"))
+        .addHeader(new GridHeader("value"));
+    grid.addRow().addValue("2021").addValue(eventOu.getUid()).addValue(3d);
+
+    Grid result = exportGrid(params, grid, List.of("ou"), List.of("pe"));
+
+    assertEquals(List.of(List.of("2021", 3d)), result.getRows());
+  }
+
+  @Test
+  void shouldMatchExportValuesOfRowsWithoutCollapsedDataItem() {
+    OrganisationUnit eventOu = createOrganisationUnit('B');
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withPeriods(List.of(PeriodDimension.of("2022")), "yearly")
+            .withOrganisationUnits(List.of(eventOu))
+            .withCollapseDataDimensions(true)
+            .withDisplayProperty(DisplayProperty.NAME)
+            .build();
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader(DATA_COLLAPSED_DIM_ID))
+        .addHeader(new GridHeader("ou"))
+        .addHeader(new GridHeader("pe"))
+        .addHeader(new GridHeader("value"));
+    grid.addRow().addValue(eventOu.getUid()).addValue("2022").addValue(3d);
+
+    Grid result = exportGrid(params, grid, List.of("pe"), List.of("ou"));
+
+    assertEquals(List.of(List.of(eventOu.getName(), 3d)), result.getRows());
+  }
+
+  private EventQueryParams yesNoParams(String scheme, DataElement... items) {
+    EventQueryParams.Builder builder =
+        new EventQueryParams.Builder()
+            .withPeriods(List.of(PeriodDimension.of("2022")), "yearly")
+            .withOutputIdScheme(IdScheme.from(scheme))
+            .withDisplayProperty(DisplayProperty.NAME);
+    for (DataElement item : items) {
+      builder.addItem(new QueryItem(item, null, item.getValueType(), null, null));
+    }
+    return builder.build();
+  }
+
+  private Grid yesNoGrid(DataElement... items) {
+    Grid grid = new ListGrid();
+    for (DataElement item : items) {
+      grid.addHeader(
+          new GridHeader(item.getUid(), item.getName(), item.getValueType(), false, true));
+    }
+    return grid.addHeader(new GridHeader("pe", "Period", ValueType.TEXT, false, true))
+        .addHeader(new GridHeader("value"));
   }
 
   private SchemeIdHandler schemeHandler() {

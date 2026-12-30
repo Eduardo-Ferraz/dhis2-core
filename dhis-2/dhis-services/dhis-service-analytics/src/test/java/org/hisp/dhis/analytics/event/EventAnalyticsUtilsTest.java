@@ -29,15 +29,16 @@
  */
 package org.hisp.dhis.analytics.event;
 
-import static org.hisp.dhis.common.DimensionConstants.DIMENSION_SEP;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.hisp.dhis.analytics.EventAnalyticsDimensionalItem;
 import org.hisp.dhis.common.Grid;
+import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.option.Option;
@@ -54,6 +55,10 @@ class EventAnalyticsUtilsTest extends TestBase {
   @Test
   void testGetAggregatedDataValueMapping() {
     Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader("dx"));
+    grid.addHeader(new GridHeader("ou"));
+    grid.addHeader(new GridHeader("pe"));
+    grid.addHeader(new GridHeader("value"));
     grid.addRow();
     grid.addValue("de1");
     grid.addValue("ou2");
@@ -64,9 +69,10 @@ class EventAnalyticsUtilsTest extends TestBase {
     grid.addValue("ou3");
     grid.addValue("pe2");
     grid.addValue(5);
-    Map<String, Object> map = EventAnalyticsUtils.getAggregatedEventDataMapping(grid);
-    assertEquals(3, map.get("de1" + DIMENSION_SEP + "ou2" + DIMENSION_SEP + "pe1"));
-    assertEquals(5, map.get("de2" + DIMENSION_SEP + "ou3" + DIMENSION_SEP + "pe2"));
+    Map<List<String>, Object> map =
+        EventAnalyticsUtils.getAggregatedEventDataMapping(grid, Set.of("ou"));
+    assertEquals(
+        Map.of(List.of("de1", "ou-ou2", "pe1"), 3, List.of("de2", "ou-ou3", "pe2"), 5), map);
   }
 
   @Test

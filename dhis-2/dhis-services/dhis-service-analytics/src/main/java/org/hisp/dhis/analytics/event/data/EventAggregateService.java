@@ -48,6 +48,7 @@ import static org.hisp.dhis.analytics.common.ColumnHeader.PROGRAM_STATUS;
 import static org.hisp.dhis.analytics.event.EventAnalyticsUtils.addValues;
 import static org.hisp.dhis.analytics.event.EventAnalyticsUtils.generateEventDataPermutations;
 import static org.hisp.dhis.analytics.event.EventAnalyticsUtils.getAggregatedEventDataMapping;
+import static org.hisp.dhis.analytics.event.EventAnalyticsUtils.getIdentifier;
 import static org.hisp.dhis.analytics.event.LabelMapper.getDateFieldLabel;
 import static org.hisp.dhis.analytics.event.LabelMapper.getOrgUnitLabel;
 import static org.hisp.dhis.analytics.event.data.PeriodDimensionSplitter.getStaticDateField;
@@ -75,6 +76,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.AnalyticsMetaDataKey;
 import org.hisp.dhis.analytics.AnalyticsSecurityManager;
@@ -488,7 +490,9 @@ public class EventAggregateService {
 
     // The value map is a pure function of the input grid, which is not modified below. Build it
     // once here instead of once per row permutation.
-    Map<String, Object> valueMap = getAggregatedEventDataMapping(grid);
+    Map<String, String> gridHeaders = getGridHeaders(grid, tableRows, tableColumns);
+    Map<List<String>, Object> valueMap =
+        getAggregatedEventDataMapping(grid, Set.copyOf(gridHeaders.values()));
     Map<String, Map<String, String>> schemeMaps = getSchemeMaps(params, tableRows, tableColumns);
 
     for (Map<String, EventAnalyticsDimensionalItem> rowCombination : rowPermutations) {
@@ -504,7 +508,10 @@ public class EventAggregateService {
         boolean finalFillDisplayList = fillDisplayList;
         rowCombination.forEach(
             (key, value) -> {
-              idList.add(firstNonNull(schemeMaps.get(key).get(value.toString()), value.toString()));
+              String item = value.toString();
+              idList.add(
+                  getIdentifier(
+                      gridHeaders.get(key), firstNonNull(schemeMaps.get(key).get(item), item)));
 
               if (finalFillDisplayList) {
                 displayObjects.put(value.getParentUid(), value);
@@ -512,9 +519,12 @@ public class EventAggregateService {
             });
 
         columnCombination.forEach(
-            (key, value) ->
-                idList.add(
-                    firstNonNull(schemeMaps.get(key).get(value.toString()), value.toString())));
+            (key, value) -> {
+              String item = value.toString();
+              idList.add(
+                  getIdentifier(
+                      gridHeaders.get(key), firstNonNull(schemeMaps.get(key).get(item), item)));
+            });
 
         ids.add(idList);
         fillDisplayList = false;
@@ -551,6 +561,34 @@ public class EventAggregateService {
                     : schemeMap));
 
     return schemeMaps;
+  }
+
+  /**
+   * Returns the name of the grid header of each key of the table layout. A key without a header is
+   * left out and its items are matched in any column, e.g. {@code pe} when every period has a date
+   * field. No header is returned when the rows do not have one value per header, e.g. when data
+   * dimensions are collapsed and there is no data item.
+   */
+  private static Map<String, String> getGridHeaders(
+      Grid grid,
+      Map<String, LayoutDimension> tableRows,
+      Map<String, LayoutDimension> tableColumns) {
+    if (grid.getWidth() != grid.getHeaderWidth()) {
+      return Map.of();
+    }
+
+    Map<String, LayoutDimension> layoutDimensions = new HashMap<>(tableRows);
+    layoutDimensions.putAll(tableColumns);
+
+    Map<String, String> gridHeaders = new HashMap<>();
+    layoutDimensions.forEach(
+        (key, layoutDimension) -> {
+          if (grid.headerExists(layoutDimension.headerName())) {
+            gridHeaders.put(key, layoutDimension.headerName());
+          }
+        });
+
+    return gridHeaders;
   }
 
   /**

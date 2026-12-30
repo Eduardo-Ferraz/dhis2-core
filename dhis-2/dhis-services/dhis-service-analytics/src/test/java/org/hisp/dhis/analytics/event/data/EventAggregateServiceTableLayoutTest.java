@@ -645,8 +645,9 @@ class EventAggregateServiceTableLayoutTest {
         .build();
   }
 
+  /** Returns a grid row in the order of the grid headers, which is the order in {@link #params}. */
   private List<Object> row(OrganisationUnit orgUnit, PeriodDimension period, Double value) {
-    return asList(orgUnit.getDimensionItem(), period.getDimensionItem(), value);
+    return asList(period.getDimensionItem(), orgUnit.getDimensionItem(), value);
   }
 
   /**
