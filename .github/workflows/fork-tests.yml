@@ -1,0 +1,83 @@
+name: Fork tests
+on:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+env:
+  MAVEN_OPTS: -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000
+  FLAGS: --batch-mode --no-transfer-progress --file ./dhis-2/pom.xml
+  BASE: f99d511
+  RULE: dhis-2/dhis-web-api/src/main/java/org/hisp/dhis/webapi/mvc/CustomRequestMappingHandlerMapping.java
+jobs:
+  formatting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Check formatting
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          mvn spotless:check -q $FLAGS --projects :dhis-web-api,:dhis-test-web-api || { mvn spotless:apply -q $FLAGS --projects :dhis-web-api,:dhis-test-web-api; git diff | grep -E "^[+-]" | annotate; exit 1; }
+  new-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fixed, original]
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: New tests with the ${{ matrix.code }} code
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          if [ ${{ matrix.code }} = original ]; then git checkout HEAD~2 -- $RULE; fi; git diff --cached --stat
+          set +e
+          mvn test --threads 2C $FLAGS --activate-profiles unit-test --projects :dhis-web-api --also-make -Dtest=CustomRequestMappingHandlerMappingNormalizeTest -Dsurefire.failIfNoSpecifiedTests=false > a.txt 2>&1; a=$?
+          mvn test --threads 2C $FLAGS --activate-profiles integration-h2-test --projects :dhis-test-web-api --also-make -Dtest=DownloadPathMappingTest -Dsurefire.failIfNoSpecifiedTests=false > b.txt 2>&1; b=$?
+          cat a.txt b.txt > out.txt
+          grep -E "ERROR.*(Test|expected|paths are wrong|COMPILATION)|Tests run:|BUILD" out.txt | cut -c1-6000 | head -80
+          grep -E "paths are wrong" out.txt | head -1 | cut -c1-3500 | annotate
+          grep -E "ERROR" out.txt | cut -c1-260 | head -30 | annotate
+          if [ ${{ matrix.code }} = fixed ]; then exit $((a + b)); fi
+          grep -q "COMPILATION ERROR" out.txt && exit 1
+          [ $a -ne 0 ] && [ $b -ne 0 ]
+  all-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Project unit-test command
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          set +e; mvn clean test --threads 2C $FLAGS --activate-profiles unit-test > out.txt 2>&1; code=$?
+          grep -E "ERROR|Tests run:.*Fail" out.txt | grep -vE "Failures: 0, Errors: 0" | cut -c1-300 | head -40 | annotate; grep -E "^.INFO. Tests run:|^.WARNING. Tests run:" out.txt | grep -v "Time elapsed" | annotate; exit $code
+        timeout-minutes: 70
+  h2-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Project integration-h2-test command
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          set +e; mvn clean test --threads 2C $FLAGS --activate-profiles integration-h2-test > out.txt 2>&1; code=$?
+          grep -E "ERROR|Tests run:.*Fail" out.txt | grep -vE "Failures: 0, Errors: 0" | cut -c1-300 | head -40 | annotate; grep -E "^.INFO. Tests run:|^.WARNING. Tests run:" out.txt | grep -v "Time elapsed" | annotate; exit $code
+        timeout-minutes: 70
+  web-api-postgres-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Project integration-test command
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          set +e; mvn clean test --threads 2C $FLAGS --activate-profiles integration-test --projects :dhis-test-web-api --also-make > out.txt 2>&1; code=$?
+          grep -E "ERROR|Tests run:.*Fail" out.txt | grep -vE "Failures: 0, Errors: 0" | cut -c1-300 | head -40 | annotate; grep -E "^.INFO. Tests run:|^.WARNING. Tests run:" out.txt | grep -v "Time elapsed" | annotate; exit $code
+        timeout-minutes: 70
