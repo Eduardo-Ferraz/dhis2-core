@@ -1,0 +1,111 @@
+name: Fork tests
+on:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+env:
+  MAVEN_OPTS: -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000
+  FLAGS: --batch-mode --no-transfer-progress --file ./dhis-2/pom.xml
+  BASE: f99d511
+  GRID: dhis-2/dhis-support/dhis-support-system/src/main/java/org/hisp/dhis/system/grid/GridUtils.java
+  CONTROLLER: dhis-2/dhis-web-api/src/main/java/org/hisp/dhis/webapi/controller/AnalyticsController.java
+jobs:
+  formatting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Check formatting
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          mvn spotless:check -q $FLAGS --projects :dhis-api,:dhis-support-system,:dhis-web-api,:dhis-test-web-api || { mvn spotless:apply -q $FLAGS --projects :dhis-api,:dhis-support-system,:dhis-web-api,:dhis-test-web-api; git diff | grep -E "^[+-]" | annotate; exit 1; }
+      - name: End-to-end tests, formatting and compilation
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          mvn spotless:check -q -B -f dhis-2/dhis-test-e2e/pom.xml || { mvn spotless:apply -q -B -f dhis-2/dhis-test-e2e/pom.xml; git diff | grep -E "^[+-]" | annotate; exit 1; }
+          mvn test-compile -q -B -ntp -f dhis-2/dhis-test-e2e/pom.xml
+  changed-modules:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fixed, original-grid, original-controller]
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: New tests with the ${{ matrix.code }} code
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          case ${{ matrix.code }} in
+            original-grid) git checkout HEAD~2 -- $GRID ;;
+            original-controller) git checkout HEAD~2 -- $CONTROLLER ;;
+          esac
+          git diff --cached --stat
+          set +e
+          mvn test --threads 2C $FLAGS --activate-profiles unit-test --projects :dhis-support-system,:dhis-web-api --also-make -Dtest='GridUtilsTest,AnalyticsControllerTest' -Dsurefire.failIfNoSpecifiedTests=false --fail-at-end > out.txt 2>&1
+          code=$?; grep -E "ERROR.*(Test|expected|COMPILATION)|Tests run:|BUILD" out.txt | head -60
+          grep -E "ERROR" out.txt | cut -c1-300 | head -30 | annotate
+          if [ ${{ matrix.code }} = fixed ]; then exit $code; fi
+          grep -q "COMPILATION ERROR" out.txt && exit 1
+          grep -qE "Failures: [1-9]|Errors: [1-9]" out.txt
+  all-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Project unit test command
+        run: mvn clean test --threads 2C -q $FLAGS --activate-profiles unit-test
+        timeout-minutes: 45
+  h2-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: Project H2 integration test command
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          set +e; mvn clean test --threads 2C $FLAGS --activate-profiles integration-h2-test > out.txt 2>&1; code=$?
+          grep -E "ERROR|Tests run:.*Fail" out.txt | grep -vE "Failures: 0, Errors: 0" | cut -c1-300 | head -40 | annotate; grep -E "^.INFO. Tests run:|^.WARNING. Tests run:" out.txt | grep -v "Time elapsed" | annotate; exit $code
+        timeout-minutes: 60
+  on-master:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [EventQueryAnalyticsControllerTest, DownloadPathTest]
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: ${{ matrix.test }} with the code of master (failures expected)
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          T=dhis-2/dhis-test-web-api/src/test/java/org/hisp/dhis/webapi/controller
+          cp $T/EventQueryAnalyticsControllerTest.java .github/DownloadPathTest.java /tmp/
+          git checkout -q HEAD~2; cp /tmp/EventQueryAnalyticsControllerTest.java /tmp/DownloadPathTest.java $T/; git status -s
+          set +e
+          mvn test --threads 2C $FLAGS --activate-profiles integration-h2-test --projects :dhis-test-web-api --also-make -Dtest='${{ matrix.test }}' -Dsurefire.failIfNoSpecifiedTests=false > out.txt 2>&1
+          grep -E "ERROR.*(Test|expected|COMPILATION)|Tests run:|BUILD" out.txt | cut -c1-300 | head -60
+          grep -E "ERROR.*Test" out.txt | cut -c1-260 | head -30 | annotate
+          grep -q "COMPILATION ERROR" out.txt && exit 1
+          grep -qE "Failures: [1-9]|Errors: [1-9]" out.txt
+  integration-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: 17, distribution: temurin, cache: maven }
+      - name: SQL view, grid and analytics tests on PostgreSQL
+        run: |
+          annotate() { head -c 6000 | sed ":a;N;\$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g" | sed "s/^/::warning::/"; echo; }
+          grep -rlE "SqlView|GridUtils|[Aa]nalytics" --include='*Test.java' dhis-2/dhis-test-web-api/src/test/java dhis-2/dhis-test-integration/src/test/java | sed -E 's#.*/src/test/java/##; s#^#**/#' | sort -u > "$GITHUB_WORKSPACE/inc.txt"; wc -l inc.txt; grep SqlViewControllerIntegration inc.txt; set +e
+          mvn clean test --threads 2C $FLAGS --activate-profiles integration-test -Dsurefire.includesFile=$GITHUB_WORKSPACE/inc.txt > out.txt 2>&1; code=$?
+          grep -E "ERROR|Tests run:.*Fail" out.txt | grep -vE "Failures: 0, Errors: 0" | cut -c1-300 | head -40 | annotate; grep -E "^.INFO. Tests run:|^.WARNING. Tests run:" out.txt | grep -v "Time elapsed" | annotate; exit $code
+        timeout-minutes: 45
