@@ -37,12 +37,15 @@ import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.forbidden;
 import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.mergeReport;
 import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.objectReport;
 import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.unauthorized;
+import static org.hisp.dhis.webapi.view.SuffixMediaTypeContentNegotiationStrategy.SUFFIX_MEDIA_TYPE_ATTRIBUTE;
 
 import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.RuntimeJsonMappingException;
 import jakarta.persistence.PersistenceException;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.beans.PropertyEditorSupport;
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -338,7 +341,13 @@ public class CrudControllerAdvice {
 
   @ExceptionHandler(IllegalQueryException.class)
   @ResponseBody
-  public WebMessage illegalQueryExceptionHandler(IllegalQueryException ex) {
+  public WebMessage illegalQueryExceptionHandler(
+      IllegalQueryException ex, HttpServletRequest request, HttpServletResponse response) {
+    // data.xls or data.csv asks for a format that no error can be written in (XML is one that can)
+    Object pathMediaType = request.getAttribute(SUFFIX_MEDIA_TYPE_ATTRIBUTE);
+    if (pathMediaType != null && !MediaType.APPLICATION_XML.equals(pathMediaType)) {
+      response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+    }
     return conflict(ex.getMessage(), ex.getErrorCode());
   }
 

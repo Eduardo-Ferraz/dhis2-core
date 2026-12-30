@@ -44,6 +44,7 @@ import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_CSV;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_EXCEL;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_HTML;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_JSON;
+import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XLSX;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XML;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
@@ -179,7 +180,7 @@ public class EnrollmentAggregateAnalyticsController {
     EventQueryParams params = getEventQueryParams(program, criteria, false);
 
     contextUtils.configureResponse(
-        response, CONTENT_TYPE_EXCEL, RESPECT_SYSTEM_SETTING, "enrollments.xlsx", true);
+        response, CONTENT_TYPE_XLSX, RESPECT_SYSTEM_SETTING, "enrollments.xlsx", true);
     Grid grid = enrollmentAggregateService.getEnrollments(params);
     toXlsx(grid, response.getOutputStream());
   }

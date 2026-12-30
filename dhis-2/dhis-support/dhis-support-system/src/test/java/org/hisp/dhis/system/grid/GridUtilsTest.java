@@ -44,18 +44,25 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.apache.commons.io.IOUtils;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.GridHeader;
+import org.hisp.dhis.common.IllegalQueryException;
+import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.period.PeriodDimension;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 
 /**
@@ -178,6 +185,75 @@ class GridUtilsTest {
       assertEquals(rows - 1, (int) lastDataRow.getCell(1).getNumericCellValue());
       assertEquals(4 + rows, sheet.getLastRowNum());
     }
+  }
+
+  /** The .xls format holds 256 columns. The same limit used to be applied to .xlsx files. */
+  @ParameterizedTest
+  @ValueSource(ints = {257, 16_384})
+  void testToXlsxWritesEveryColumn(int columns) throws Exception {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+    GridUtils.toXlsx(createGrid(columns, 1), out);
+
+    assertLastColumn(columns, out);
+  }
+
+  @Test
+  void testToXlsWritesEveryColumn() throws Exception {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+    GridUtils.toXls(createGrid(256, 1), out);
+
+    assertLastColumn(256, out);
+  }
+
+  @Test
+  void testTooManyColumnsAreRejected() {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+    assertTooLarge(() -> GridUtils.toXlsx(createGrid(16_385, 1), out));
+    assertTooLarge(() -> GridUtils.toXls(createGrid(257, 1), out));
+    assertTooLarge(() -> GridUtils.toXls(List.of(createGrid(257, 1)), out));
+
+    assertEquals(0, out.size());
+  }
+
+  /** An empty row and the header row come before the data, so two of the 65,536 rows are taken. */
+  @Test
+  void testTooManyRowsAreRejected() {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+    assertTooLarge(() -> GridUtils.toXls(createGrid(1, 65_535), out));
+    assertEquals(0, out.size());
+
+    assertDoesNotThrow(() -> GridUtils.toXls(createGrid(1, 65_534), out));
+  }
+
+  private static Grid createGrid(int columns, int rows) {
+    Grid grid = new ListGrid();
+    grid.replaceHeaders(
+        IntStream.rangeClosed(1, columns).mapToObj(i -> new GridHeader("column " + i)).toList());
+    for (int row = 0; row < rows; row++) {
+      grid.addRow();
+      IntStream.rangeClosed(1, columns).forEach(i -> grid.addValue("value " + i));
+    }
+    return grid;
+  }
+
+  private static void assertLastColumn(int columns, ByteArrayOutputStream out) throws IOException {
+    try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(out.toByteArray()))) {
+      Row headerRow = workbook.getSheetAt(0).getRow(1);
+      Row dataRow = workbook.getSheetAt(0).getRow(2);
+      assertEquals(columns, headerRow.getLastCellNum());
+      assertEquals(columns, dataRow.getLastCellNum());
+      assertEquals("column " + columns, headerRow.getCell(columns - 1).getStringCellValue());
+      assertEquals("value " + columns, dataRow.getCell(columns - 1).getStringCellValue());
+    }
+  }
+
+  private static void assertTooLarge(Executable write) {
+    IllegalQueryException exception = assertThrows(IllegalQueryException.class, write);
+    assertEquals(ErrorCode.E7155, exception.getErrorCode());
   }
 
   /**

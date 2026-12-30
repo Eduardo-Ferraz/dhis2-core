@@ -35,6 +35,7 @@ import static org.hisp.dhis.security.Authorities.F_RUN_VALIDATION;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_CSV;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_EXCEL;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_HTML;
+import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XLSX;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XML;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
@@ -133,8 +134,7 @@ public class AnalyticsOutlierDetectionController {
       throws IOException {
     outlierService.checkAnalyticsTableForOutliers();
     OutlierRequest request = getFromQuery(queryParams, false);
-    contextUtils.configureResponse(
-        response, CONTENT_TYPE_EXCEL, NO_CACHE, "outlierdata.xlsx", true);
+    contextUtils.configureResponse(response, CONTENT_TYPE_XLSX, NO_CACHE, "outlierdata.xlsx", true);
 
     outlierService.getOutliersAsXlsx(request, response.getOutputStream());
   }

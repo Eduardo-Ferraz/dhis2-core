@@ -41,6 +41,7 @@ import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_CSV;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_EXCEL;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_HTML;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_JSON;
+import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XLSX;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XML;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
@@ -177,7 +178,7 @@ class TrackedEntityAnalyticsController {
       CommonRequestParams commonRequestParams,
       HttpServletResponse response)
       throws IOException {
-    prepareForDownload(response, CONTENT_TYPE_EXCEL, "trackedEntities.xlsx");
+    prepareForDownload(response, CONTENT_TYPE_XLSX, "trackedEntities.xlsx");
     toXlsx(
         getGrid(
             trackedEntityRequestParams.withTrackedEntityType(trackedEntityType),
@@ -300,7 +301,7 @@ class TrackedEntityAnalyticsController {
       CommonRequestParams commonRequestParams,
       HttpServletResponse response)
       throws IOException {
-    prepareForDownload(response, CONTENT_TYPE_EXCEL, "trackedEntities.xlsx");
+    prepareForDownload(response, CONTENT_TYPE_XLSX, "trackedEntities.xlsx");
     toXlsx(
         getAggregateGrid(
             trackedEntityRequestParams.withTrackedEntityType(trackedEntityType),

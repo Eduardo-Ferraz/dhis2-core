@@ -67,6 +67,7 @@ import net.sf.jasperreports.engine.JasperReport;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+import org.apache.poi.ss.SpreadsheetVersion;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.CellType;
@@ -84,6 +85,7 @@ import org.hisp.dhis.common.DxfNamespaces;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.GridResponse;
+import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.common.Pager;
 import org.hisp.dhis.common.Reference;
@@ -119,14 +121,18 @@ public class GridUtils {
 
   private static final String XLS_SHEET_PREFIX = "Sheet ";
 
-  private static final int JXL_MAX_COLS = 256;
-
   /**
    * How many rows a streamed XLSX keeps in memory before flushing. POI's own default is 100; 1 000
    * trades a little memory for far fewer flushes, and at the widths analytics grids reach it is
    * still a fixed cost rather than one that grows with the export.
    */
   private static final int XLSX_ROW_WINDOW = 1000;
+
+  /**
+   * Upper limit for the cells in that window, {@link #XLSX_ROW_WINDOW} rows of 256 columns. A wider
+   * grid keeps fewer rows in memory instead of using more of it.
+   */
+  private static final int XLSX_CELL_WINDOW = XLSX_ROW_WINDOW * 256;
 
   private static final String FONT_ARIAL = "Arial";
 
@@ -313,15 +319,17 @@ public class GridUtils {
    * alive until {@code write}, which on Uganda's 100 001-row line-list export was 19.9% of the
    * request's CPU and a large share of the 132 GB it allocated; isolating it against the same query
    * exported as XML put spreadsheet serialisation alone at ~37 s. {@link SXSSFWorkbook} keeps only
-   * {@link #XLSX_ROW_WINDOW} rows in memory and spills the rest, so peak memory is a function of
-   * the row width rather than of the result size.
+   * {@link #XLSX_ROW_WINDOW} rows in memory, or fewer when the rows are wide, and spills the rest,
+   * so peak memory does not grow with the result size.
    *
    * <p>Nothing in this path reads a row back after writing it, which is the one thing the streaming
    * API cannot do. {@code toXls} is left on {@link org.apache.poi.hssf.usermodel.HSSFWorkbook}: the
    * streaming API is XSSF-only, and the legacy format's own 65 536-row ceiling makes it moot.
    */
   public static void toXlsx(Grid grid, OutputStream out) throws IOException {
-    SXSSFWorkbook workbook = new SXSSFWorkbook(XLSX_ROW_WINDOW);
+    int columns = Math.max(1, grid.getVisibleHeaders().size());
+    int rowWindow = Math.max(1, Math.min(XLSX_ROW_WINDOW, XLSX_CELL_WINDOW / columns));
+    SXSSFWorkbook workbook = new SXSSFWorkbook(rowWindow);
     workbook.setCompressTempFiles(true);
 
     try {
@@ -363,16 +371,6 @@ public class GridUtils {
       return;
     }
 
-    int cols = grid.getVisibleHeaders().size();
-
-    if (cols > JXL_MAX_COLS) {
-      log.warn(
-          "Grid will be truncated, no of columns is greater than JXL max limit: "
-              + cols
-              + "/"
-              + JXL_MAX_COLS);
-    }
-
     int rowNumber = 0;
 
     int columnIndex = 0;
@@ -392,8 +390,10 @@ public class GridUtils {
       rowNumber++;
     }
 
-    List<GridHeader> headers = ListUtils.subList(grid.getVisibleHeaders(), 0, JXL_MAX_COLS);
+    List<GridHeader> headers = grid.getVisibleHeaders();
     Row headerRow = sheet.createRow(++rowNumber);
+    validateSheetSize(sheet, headers.size(), rowNumber + 1 + grid.getHeight());
+
     for (GridHeader header : headers) {
       Cell cell = headerRow.createCell(columnIndex++, CellType.STRING);
       cell.setCellStyle(headerCellStyle);
@@ -410,9 +410,7 @@ public class GridUtils {
       xlsRow.setRowStyle(cellStyle);
       columnIndex = 0;
 
-      List<Object> columns = ListUtils.subList(row, 0, JXL_MAX_COLS);
-
-      for (Object column : columns) {
+      for (Object column : row) {
         if (column != null && Number.class.isAssignableFrom(column.getClass())) {
           Cell cell = xlsRow.createCell(columnIndex++, CellType.NUMERIC);
           if (isIntegerType(column)) {
@@ -429,6 +427,21 @@ public class GridUtils {
       }
 
       rowNumber++;
+    }
+  }
+
+  /**
+   * Rejects a grid that does not fit in one sheet of the format being written. A file without the
+   * columns or rows that did not fit would look complete.
+   *
+   * @throws IllegalQueryException if the grid needs more columns or rows than the format allows
+   */
+  private static void validateSheetSize(Sheet sheet, int columns, int rows) {
+    SpreadsheetVersion format = sheet.getWorkbook().getSpreadsheetVersion();
+
+    if (columns > format.getMaxColumns() || rows > format.getMaxRows()) {
+      throw new IllegalQueryException(
+          ErrorCode.E7155, columns, rows, format.getMaxColumns(), format.getMaxRows());
     }
   }
 

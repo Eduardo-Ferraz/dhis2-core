@@ -44,6 +44,7 @@ import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_CSV;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_EXCEL;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_HTML;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_JSON;
+import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XLSX;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XML;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
@@ -178,7 +179,7 @@ public class EventAggregateAnalyticsController {
       throws Exception {
     toXlsx(
         getAggregatedGridWithAttachment(
-            criteria, program, CONTENT_TYPE_EXCEL, "events.xlsx", response),
+            criteria, program, CONTENT_TYPE_XLSX, "events.xlsx", response),
         response.getOutputStream());
   }
 

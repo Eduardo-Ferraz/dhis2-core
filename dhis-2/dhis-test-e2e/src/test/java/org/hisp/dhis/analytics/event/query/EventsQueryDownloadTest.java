@@ -44,7 +44,7 @@ public class EventsQueryDownloadTest extends AnalyticsApiTest {
   @Test
   void queryWithXlsxDownload() {
     // Given
-    final String TYPE = "application/vnd.ms-excel";
+    final String TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     // Given
     QueryParamsBuilder params =
         new QueryParamsBuilder()

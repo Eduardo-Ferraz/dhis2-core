@@ -46,6 +46,7 @@ import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_CSV;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_EXCEL;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_HTML;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_JSON;
+import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XLSX;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XML;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
@@ -215,7 +216,7 @@ public class EventQueryAnalyticsController {
       throws Exception {
     toXlsx(
         getListGridWithAttachment(
-            criteria, program, CONTENT_TYPE_EXCEL, "events.xlsx", true, response),
+            criteria, program, CONTENT_TYPE_XLSX, "events.xlsx", true, response),
         response.getOutputStream());
   }
 

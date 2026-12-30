@@ -47,7 +47,7 @@ public class OutliersDetectionDownloadTest extends AnalyticsApiTest {
   @Test
   void queryWithXlsxDownload() {
     // Given
-    final String TYPE = "application/vnd.ms-excel";
+    final String TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     QueryParamsBuilder params =
         new QueryParamsBuilder()
             .add("endDate=2023-01-02")

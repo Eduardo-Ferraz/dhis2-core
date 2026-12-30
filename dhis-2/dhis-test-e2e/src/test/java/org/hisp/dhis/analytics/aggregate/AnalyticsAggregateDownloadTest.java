@@ -43,7 +43,7 @@ public class AnalyticsAggregateDownloadTest extends AnalyticsApiTest {
   @Test
   void queryWithXlsxDownload() {
     // Given
-    final String TYPE = "application/vnd.ms-excel";
+    final String TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     QueryParamsBuilder params =
         new QueryParamsBuilder()
             .add("filter=pe:THIS_YEAR")

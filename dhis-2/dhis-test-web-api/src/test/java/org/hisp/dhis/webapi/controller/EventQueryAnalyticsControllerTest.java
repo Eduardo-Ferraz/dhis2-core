@@ -32,13 +32,17 @@ package org.hisp.dhis.webapi.controller;
 import static org.hisp.dhis.http.HttpAssertions.assertStatus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonString;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
 import org.hisp.dhis.test.webapi.json.domain.JsonGrid;
+import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -93,5 +97,17 @@ class EventQueryAnalyticsControllerTest extends H2ControllerIntegrationTestBase 
     assertEquals(
         orgUnitId,
         grid.getMetaData().getDimensions().get("ou").get(0).as(JsonString.class).string());
+  }
+
+  /** The path asks for a file, but an error still has to arrive as JSON. */
+  @ParameterizedTest
+  @ValueSource(strings = {".xls", ".xlsx", ".csv"})
+  void testQueryErrorOfDownloadIsJson(String extension) {
+    JsonWebMessage error =
+        GET("/analytics/events/query/notAProgram" + extension + "?dimension=ou:{unit}", orgUnitId)
+            .content(HttpStatus.CONFLICT)
+            .as(JsonWebMessage.class);
+
+    assertEquals(ErrorCode.E7129, error.getErrorCode());
   }
 }

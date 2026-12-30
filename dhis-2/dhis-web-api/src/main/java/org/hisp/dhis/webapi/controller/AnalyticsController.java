@@ -35,6 +35,7 @@ import static org.hisp.dhis.security.Authorities.F_PERFORM_ANALYTICS_EXPLAIN;
 import static org.hisp.dhis.system.grid.GridUtils.error;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_EXCEL;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_HTML;
+import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_XLSX;
 import static org.hisp.dhis.webapi.utils.ContextUtils.HEADER_CONTENT_DISPOSITION;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 import static org.springframework.http.MediaType.TEXT_HTML_VALUE;
@@ -157,13 +158,16 @@ public class AnalyticsController {
   @GetMapping(value = RESOURCE_PATH + ".xls")
   public void getXls(AggregateAnalyticsQueryCriteria criteria, HttpServletResponse response)
       throws Exception {
+    Grid grid;
     try {
-      GridUtils.toXls(
-          getGridWithAttachment(criteria, CONTENT_TYPE_EXCEL, "data.xls", response),
-          response.getOutputStream());
+      grid = getGridWithAttachment(criteria, CONTENT_TYPE_EXCEL, "data.xls", response);
     } catch (IllegalQueryException e) {
       sendErrorResponse(response, e);
+      return;
     }
+
+    // Outside the try block, so that a grid too large for the format is answered with a 409
+    GridUtils.toXls(grid, response.getOutputStream());
   }
 
   private static void sendErrorResponse(HttpServletResponse response, IllegalQueryException e)
@@ -176,13 +180,16 @@ public class AnalyticsController {
   @GetMapping(value = RESOURCE_PATH + ".xlsx")
   public void getXlsx(AggregateAnalyticsQueryCriteria criteria, HttpServletResponse response)
       throws Exception {
+    Grid grid;
     try {
-      GridUtils.toXlsx(
-          getGridWithAttachment(criteria, CONTENT_TYPE_EXCEL, "data.xlsx", response),
-          response.getOutputStream());
+      grid = getGridWithAttachment(criteria, CONTENT_TYPE_XLSX, "data.xlsx", response);
     } catch (IllegalQueryException e) {
       sendErrorResponse(response, e);
+      return;
     }
+
+    // Outside the try block, so that a grid too large for the format is answered with a 409
+    GridUtils.toXlsx(grid, response.getOutputStream());
   }
 
   @GetMapping(value = RESOURCE_PATH + ".jrxml")

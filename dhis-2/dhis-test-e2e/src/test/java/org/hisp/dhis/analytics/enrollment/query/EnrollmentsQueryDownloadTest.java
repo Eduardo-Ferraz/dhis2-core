@@ -45,7 +45,7 @@ public class EnrollmentsQueryDownloadTest extends AnalyticsApiTest {
   @Test
   void queryWithXlsxDownload() {
     // Given
-    final String TYPE = "application/vnd.ms-excel";
+    final String TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     QueryParamsBuilder params =
         new QueryParamsBuilder()
             .add("dimension=pe:LAST_12_MONTHS,ou:ImspTQPwCqd,A03MvHHogjR.UXz7xuGCEhU")

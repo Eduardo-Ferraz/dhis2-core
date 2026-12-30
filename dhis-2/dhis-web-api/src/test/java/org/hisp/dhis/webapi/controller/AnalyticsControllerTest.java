@@ -43,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.hisp.dhis.analytics.AnalyticsSecurityManager;
@@ -71,6 +72,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -136,7 +139,10 @@ class AnalyticsControllerTest {
         new AnalyticsController(
             dataQueryService, analyticsService, contextUtils, dhisConfigurationProvider);
 
-    mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+    mockMvc =
+        MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new CrudControllerAdvice(), new WebMessageControllerAdvice())
+            .build();
 
     // When
     when(dimensionService.getDataDimensionalItemObject(IdScheme.UID, "fbfJHSPpUQD"))
@@ -245,6 +251,45 @@ class AnalyticsControllerTest {
   }
 
   @Test
+  void verifyXlsxRequestWithMoreColumnsThanXlsCanHold() throws Exception {
+    when(analyticsService.getAggregatedDataValues(
+            Mockito.any(DataQueryParams.class), Mockito.any(), Mockito.any()))
+        .thenReturn(buildMockGrid(257));
+
+    byte[] excel =
+        mockMvc
+            .perform(
+                get(ENDPOINT + ".xlsx")
+                    .param("dimension", "dx:fbfJHSPpUQD;cYeuwXTCPkU")
+                    .param("filter", "pe:2014Q1;2014Q2"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsByteArray();
+
+    try (Workbook book = WorkbookFactory.create(new ByteArrayInputStream(excel))) {
+      assertThat((int) book.getSheetAt(0).getRow(1).getLastCellNum(), is(257));
+      assertThat((int) book.getSheetAt(0).getRow(2).getLastCellNum(), is(257));
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({".xls, 257", ".xlsx, 16385"})
+  void verifyExcelRequestWithTooManyColumns(String extension, int columns) throws Exception {
+    when(analyticsService.getAggregatedDataValues(
+            Mockito.any(DataQueryParams.class), Mockito.any(), Mockito.any()))
+        .thenReturn(buildMockGrid(columns));
+
+    mockMvc
+        .perform(
+            get(ENDPOINT + extension)
+                .param("dimension", "dx:fbfJHSPpUQD;cYeuwXTCPkU")
+                .param("filter", "pe:2014Q1;2014Q2"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.errorCode").value("E7155"));
+  }
+
+  @Test
   void verifyJrxmlRequest() throws Exception {
     when(analyticsService.getAggregatedDataValues(Mockito.any(DataQueryParams.class)))
         .thenReturn(buildMockGrid());
@@ -260,6 +305,15 @@ class AnalyticsControllerTest {
         .andExpect(content().string(notNullValue()))
         .andExpect(content().string(startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")))
         .andExpect(status().isOk());
+  }
+
+  private Grid buildMockGrid(int columns) {
+    Grid grid = new ListGrid();
+    grid.replaceHeaders(
+        IntStream.rangeClosed(1, columns).mapToObj(i -> new GridHeader("column" + i)).toList());
+    grid.addRow();
+    IntStream.rangeClosed(1, columns).forEach(grid::addValue);
+    return grid;
   }
 
   private Grid buildMockGrid() {

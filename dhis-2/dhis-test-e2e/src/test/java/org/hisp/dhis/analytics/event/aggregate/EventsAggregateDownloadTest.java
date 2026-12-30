@@ -44,7 +44,7 @@ public class EventsAggregateDownloadTest extends AnalyticsApiTest {
   @Test
   void aggregateWithXlsxDownload() {
     // Given
-    final String TYPE = "application/vnd.ms-excel";
+    final String TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     QueryParamsBuilder params =
         new QueryParamsBuilder()
             .add(

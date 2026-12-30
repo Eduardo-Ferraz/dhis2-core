@@ -582,6 +582,8 @@ public enum ErrorCode {
       "Query would compute `{0}` indicator values, more than the max of `{1}`. Remove dimensions or dimension items, or move dimensions to filters"),
   E7154(
       "Invalid reference. Analytics tables may be outdated (full export might be required), or the column is invalid. Ask your administrator"),
+  E7155(
+      "The result needs `{0}` columns and `{1}` rows, more than the `{2}` columns and `{3}` rows that this Excel format can hold. Request less data or use another format, such as CSV"),
   /* Analytics outliers */
 
   E7180(
